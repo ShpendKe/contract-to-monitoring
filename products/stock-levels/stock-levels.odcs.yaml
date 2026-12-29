@@ -1,0 +1,46 @@
+# Data contract for the stock levels data product from part 3b (Microsoft Fabric).
+apiVersion: v3.2.0
+kind: DataContract
+id: 0b9d4c1e-2f63-4a7a-8c55-7e1d9f3a6b22
+name: stock-levels
+version: 1.2.0
+status: draft
+domain: warehouse
+dataProduct: stock-levels
+
+team:
+  name: stock-data
+  members:
+    - username: stock-data-owners@example.com
+      name: Stock data owners (group)
+      role: owner
+
+schema:
+  - name: gold_inventory_summary # in the default lakehouse of the notebook
+    logicalType: object
+    physicalType: table
+    quality:
+      - id: inventory_not_empty
+        name: The table is not empty
+        type: sql
+        query: SELECT COUNT(*) FROM ${table}
+        mustBeGreaterThan: 0
+        dimension: completeness
+        severity: error
+      # A stream has no schedule. Its clock is the age of the newest event, in hours.
+      - id: inventory_late
+        dimension: timeliness
+        type: sql
+        query: SELECT timestampdiff(MINUTE, max(observed_at), current_timestamp()) / 60 AS hours_late FROM ${table}
+        mustBeLessOrEqualTo: 6
+        severity: warning
+      - id: inventory_very_late
+        dimension: timeliness
+        type: sql
+        query: SELECT timestampdiff(MINUTE, max(observed_at), current_timestamp()) / 60 AS hours_late FROM ${table}
+        mustBeLessOrEqualTo: 8
+        severity: error
+
+customProperties:
+  - property: dependsOn
+    value: [event-hubs, data-lake, key-vault]

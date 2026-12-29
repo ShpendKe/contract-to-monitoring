@@ -1,0 +1,4 @@
+datacontract-cli[duckdb,dataframe]==1.3.1
+pytest
+croniter==8.0.1
+pyspark # for the tests, needs Java 17 or later

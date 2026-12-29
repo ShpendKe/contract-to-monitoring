@@ -1,0 +1,9 @@
+// Several products share one event hub, so its metrics cannot tell them apart.
+// Every consumer reports how many events it processed, with the product as a property.
+AppMetrics
+| where TimeGenerated > ago(${window_hours}h)
+| where Name == "events_processed"
+| where tostring(Properties.product) == "${product}"
+| summarize Received = sum(Sum)
+// No rows must count as 0, not as "no data"
+| project received = coalesce(Received, 0.0)

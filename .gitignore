@@ -1,0 +1,14 @@
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+tfplan*
+terraform.tfvars
+*.auto.tfvars
+.venv/
+__pycache__/
+.pytest_cache/
+spark-warehouse/
+.DS_Store
+.env
+.terraform.lock.hcl

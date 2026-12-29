@@ -1,0 +1,8 @@
+// One API can serve several products, so every request carries the product as a property.
+AppRequests
+| where TimeGenerated > ago(${window_hours}h)
+| where tostring(Properties.product) == "${product}"
+// ItemCount, because one row can stand for several requests when sampling is on
+| summarize Total = sum(ItemCount), Good = sumif(ItemCount, Success == true)
+// Nobody asked: that is not an error
+| project succeeded = iff(coalesce(Total, 0) == 0, 100.0, 100.0 * Good / Total)

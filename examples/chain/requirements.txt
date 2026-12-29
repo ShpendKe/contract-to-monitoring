@@ -1,0 +1,4 @@
+azure-monitor-opentelemetry==1.8.13
+azure-eventhub==5.15.1
+azure-identity==1.27.1
+flask

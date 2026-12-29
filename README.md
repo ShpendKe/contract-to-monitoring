@@ -1,0 +1,160 @@
+# Generate monitoring from the contract
+
+Demo code for part 4a of the series "Scalable Ops for data platforms": [generate monitoring from the contract](https://shpend-kelmendi.ch/2027/01/01/generate-monitoring-from-contract). The folders `ingestion`, `serving` and `examples/chain` belong to part 4b, which follows.
+
+This is a demo to read and to try out, not a module to use in production as it is.
+
+Each data product deploys its own monitoring into one shared health model:
+
+```text
+platform/                 health model, shared resources, result table      one state
+products/<name>/          contract + module call: entity, signals, links    one state per product
+        └── the contract is also copied to the runner notebook: one row per rule in ContractResult_CL
+                                                    │
+                          Azure Monitor health model reads the table
+```
+
+Each folder in `products/` stands for the repository of one data product. The platform is plain Terraform: a contract describes data products only.
+
+**Status (2026-12-29):** deployed in a private subscription with this layout, one state for the platform and one per product. The three rules with cron schedules on Azure Databricks, the rules on Microsoft Fabric, the whole chain, and a product that depends on another one reached the expected states with the Data Contract CLI 1.3.1. The weekday and monthly schedules, the comparison of gold with raw, and skipping a broken contract are tested locally only. `prerequisites/` is new and not deployed yet: my demo used existing resources with the same names.
+
+## Files
+
+| Path | Purpose |
+|---|---|
+| `prerequisites/` | The resources that the platform stack expects: Log Analytics, endpoint, storage account, Key Vault, Event Hubs |
+| `platform/` | Health model, shared resources, result table and data collection rule |
+| `modules/data-product/` | The generator. Owned by the platform team, called by every product |
+| `modules/data-product/ingestion/` | One query per shared source: did enough data arrive for a product? |
+| `products/` | Sales report (Azure Databricks) and stock levels (Microsoft Fabric) |
+| `examples/starter/` | Starter contract with three rules, to copy |
+| `examples/monthly/` | Contract only: one load per month, the contract is on gold, two rules look back at raw |
+| `examples/returns/` | The third product, for the "add a product" step. Depends on the sales report |
+| `modules/data-product/serving/` | One query per way to serve data: do the requests for a product succeed? |
+| `examples/ingestion/` | Contracts only: two products on one event hub and one behind Data Factory |
+| `examples/chain/` | The whole chain for shipments: event hub, Application Insights, and a script that sends events and calls a small API |
+| `runner/contract_runner.py` | The runner, the same file on both platforms |
+| `runner/notebook_*.py` | Thin notebooks: Spark session, token, addresses |
+| `runner/seed_databricks.py` | Writes the sales table and breaks it on request |
+| `runner/seed_returns_databricks.py`, `runner/seed_shipments_databricks.py` | Healthy tables for returns and shipments |
+| `tests/` | Tests of the runner without a cloud |
+
+## Test locally
+
+```bash
+(cd prerequisites && terraform init && terraform test)
+(cd platform && terraform init && terraform test)
+(cd modules/data-product && terraform init && terraform test)
+
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt    # Spark also needs Java 17
+pytest tests
+```
+
+Expected: `1 passed`, `1 passed`, `9 passed` and `33 passed`.
+
+## Deploy
+
+You need an Azure subscription, Terraform 1.9 or later, and a workspace on Azure Databricks or Microsoft Fabric for the runner. The stacks create resources that cost money: mainly the Event Hubs namespace, which is billed per hour, and the signals of the health model.
+
+The platform stack finds the shared resources by their names and changes none of them. It creates its own health model, one table in the workspace, two role assignments on the resource group and one data collection rule.
+
+```bash
+az account show    # the right subscription?
+
+export TF_VAR_subscription_id="<subscription-id>"
+
+# 0. The shared resources
+terraform -chdir=prerequisites init
+terraform -chdir=prerequisites plan -out tfplan    # read it, then:
+terraform -chdir=prerequisites apply tfplan
+export TF_VAR_resource_group_name=$(terraform -chdir=prerequisites output -raw resource_group_name)
+
+# Once the runners have their roles, keep these set. Without them, Terraform removes the roles.
+export TF_VAR_databricks_identity_object_id="<object-id>"
+export TF_VAR_fabric_identity_object_id="<object-id>"
+
+# 1. The platform, once
+terraform -chdir=platform init
+terraform -chdir=platform plan -out tfplan    # read it, then:
+terraform -chdir=platform apply tfplan
+export TF_VAR_health_model_id=$(terraform -chdir=platform output -raw health_model_id)
+export TF_VAR_log_analytics_workspace_id=$(terraform -chdir=platform output -raw log_analytics_workspace_id)
+
+# 2. Each product
+terraform -chdir=products/sales-report init
+terraform -chdir=products/sales-report plan -out tfplan
+terraform -chdir=products/sales-report apply tfplan
+```
+
+Then copy the contract next to the runner. Each platform has its own folder, so the contract does not name the platform. Put a contract only into the folder of its own platform: the runner checks every contract it finds and sends degraded results if the table is not there. On Azure Databricks, the notebook parameter `catalog` sets the catalog. The folder is `contracts/` in the workspace folder on Azure Databricks, `Files/contract-runner/contracts` in the lakehouse on Fabric. Schedule the notebook in `runner/` every hour.
+
+To add a product, copy `examples/returns` to `products/` and repeat step 2 for it. `runner/seed_returns_databricks.py` creates its table. Without the table, returns is degraded.
+
+## Test the whole chain
+
+`examples/chain` creates Application Insights, one event hub in the namespace of `prerequisites`, two roles on that hub for your login, and the entity for `shipments`. Run `runner/seed_shipments_databricks.py` and copy `examples/ingestion/shipments.odcs.yaml` next to the runner, so that the table in the middle has a result as well.
+
+```bash
+terraform -chdir=examples/chain init
+terraform -chdir=examples/chain plan -out tfplan    # read it, then:
+terraform -chdir=examples/chain apply tfplan
+
+pip install -r examples/chain/requirements.txt    # worked with Python 3.13, not with 3.9
+export APPLICATIONINSIGHTS_CONNECTION_STRING=$(terraform -chdir=examples/chain output -raw connection_string)
+export EVENTHUB_NAMESPACE=$(terraform -chdir=examples/chain output -raw event_hub_namespace)
+python examples/chain/chain_demo.py --events 600 --requests 200 --errors 0     # healthy
+python examples/chain/chain_demo.py --events 20 --requests 200 --errors 0      # ingestion unhealthy
+python examples/chain/chain_demo.py --events 600 --requests 200 --errors 20    # serving unhealthy
+```
+
+Both signals look back one hour. Wait an hour between two scenarios, or the older rows still count. Before the first event, `ingestion` is 0 and the product is unhealthy.
+
+## How a rule becomes a color
+
+| In the contract | Result |
+|---|---|
+| Rule holds | Healthy |
+| Rule broken, `severity: warning` | Degraded |
+| Rule broken, `severity: error` | Unhealthy |
+| Rule could not run, or its result is missing or too old | at least Degraded, never Healthy |
+
+Each product gets two signals from the runner results, content and operation, no matter how many rules it has. Log signals cost money per signal, and the table still shows which rule failed:
+
+```kusto
+ContractResult_CL
+| where TimeGenerated > ago(1d) and State != "Healthy"
+| project TimeGenerated, Product, ContractVersion, RuleId, State, Details
+```
+
+## Who checks what
+
+| Question | Checked by |
+|---|---|
+| Does the shared resource work? | Health model, Azure metrics |
+| Did enough data arrive for this product? (`ingestion`, optional) | Health model, KQL on the logs |
+| Do the requests for this product succeed? (`serving`, optional) | Health model, KQL on the logs |
+| Is the table complete, correct and on time? | Runner, because the health model cannot query a lakehouse table |
+
+`ingestion` only works if the product name is in the log: as a property of the metric `events_processed` that the consumer sends to Application Insights, or as the user property `product` on the copy activity in Data Factory. Data Factory also needs a diagnostic setting with resource-specific tables.
+
+## Limits
+
+- Fabric starts `%pip` only in interactive runs. If you start the notebook through the job API, pass `_inlineInstallationEnabled` as `bool` in `executionData.parameters`. Not tested: whether a schedule needs it too.
+- Right after the first deployment, the log signals can show Unknown until the health model may read Log Analytics. The products showed healthy during that time. Check that no signal is Unknown.
+- Thresholds live in the contract and the runner reads them. A new threshold needs the new contract file on the platform, not a Terraform run. A new rule needs both.
+- Only `quality` rules on tables are monitored. Nothing reads `slaProperties`, `servers` or the list of columns. Late data is a quality rule with `dimension: timeliness`.
+- `schedule` is cron in UTC and says when the data is due. The runner still checks every rule every hour, always for the last due day (`${due_date}`). It knows no public holidays.
+- `dependsOn`, `ingestion` and `serving` are custom properties of this demo, not part of the standard.
+- Alerts are off. The owners in the contracts are example addresses. Set `enable_alerts = true` in the module call only after you replaced them.
+
+## Clean up
+
+Products first, then the platform, then the prerequisites. If you deployed `examples/chain` or added returns, destroy them first as well:
+
+```bash
+terraform -chdir=products/sales-report destroy
+terraform -chdir=products/stock-levels destroy
+terraform -chdir=platform destroy
+terraform -chdir=prerequisites destroy
+```

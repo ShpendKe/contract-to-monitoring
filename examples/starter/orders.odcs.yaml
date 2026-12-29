@@ -1,0 +1,50 @@
+# Starter contract for a table with one load per day. Copy it and replace the values.
+# All names and limits are placeholders.
+apiVersion: v3.2.0
+kind: DataContract
+id: 3d1f0c52-7a64-4b0e-9d2b-5f8c6e1a7b30 # a new UUID per contract
+name: orders
+version: 1.0.0
+status: draft
+
+team:
+  members:
+    - username: orders-owners@example.com # gets the alert
+      role: owner
+
+schema:
+  - name: orders_daily
+    physicalName: sales.orders_daily # schema and table
+    # The day's data is due at 07:00 UTC, and too late at 09:00 UTC.
+    # ${due_date} is the last day on which the rule was due. The runner fills it in.
+    quality:
+      - id: orders_late
+        dimension: timeliness
+        type: sql
+        query: SELECT COUNT(*) FROM ${table} WHERE order_date = DATE '${due_date}' - 1
+        mustBeGreaterThan: 0
+        severity: warning
+        scheduler: cron
+        schedule: 0 7 * * *
+      - id: orders_very_late
+        dimension: timeliness
+        type: sql
+        query: SELECT COUNT(*) FROM ${table} WHERE order_date = DATE '${due_date}' - 1
+        mustBeGreaterThan: 0
+        severity: error
+        scheduler: cron
+        schedule: 0 9 * * *
+      # Is the load complete?
+      - id: orders_volume_plausible
+        dimension: completeness
+        type: sql
+        query: SELECT COUNT(*) FROM ${table} WHERE order_date = DATE '${due_date}' - 1
+        mustBeGreaterOrEqualTo: 5000
+        severity: warning
+        scheduler: cron
+        schedule: 0 7 * * *
+
+customProperties:
+  # What must work for this product? Names of entities in the health model.
+  - property: dependsOn
+    value: [data-lake, key-vault]

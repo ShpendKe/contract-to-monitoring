@@ -1,0 +1,10 @@
+ContractResult_CL
+| where Product == "${product}"
+| where RuleId in (${join(", ", [for id in ids : "\"${id}\""])})
+| summarize arg_max(TimeGenerated, State) by RuleId
+| summarize Rules = count(), Oldest = min(TimeGenerated),
+    Worst = max(case(State == "Healthy", 0, State == "Unhealthy", 2, 1))
+// A missing or old result means we do not know: at least degraded, never healthy
+| extend Known = Rules == ${length(ids)} and Oldest > ago(3h)
+| extend score = iff(Known, Worst, max_of(1, coalesce(Worst, 1)))
+| project score

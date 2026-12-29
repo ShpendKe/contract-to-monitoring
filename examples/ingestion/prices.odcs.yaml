@@ -1,0 +1,40 @@
+# Loaded once a day by a Data Factory pipeline that other products use too.
+apiVersion: v3.2.0
+kind: DataContract
+id: 3f2b8d74-9c5a-4e3a-9d86-7b4a0c9e3277
+name: prices
+version: 1.1.0
+status: draft
+domain: warehouse
+dataProduct: prices
+
+team:
+  name: prices-data
+  members:
+    - username: prices-data-owners@example.com
+      name: Prices data owners (group)
+      role: owner
+
+schema:
+  - name: prices_daily
+    physicalName: warehouse.prices_daily
+    logicalType: object
+    physicalType: table
+    quality:
+      - id: prices_not_empty
+        dimension: completeness
+        type: sql
+        query: SELECT COUNT(*) FROM ${table}
+        mustBeGreaterThan: 0
+        severity: error
+
+customProperties:
+  - property: dependsOn
+    value: [data-lake]
+  - property: ingestion
+    value:
+      source: data-factory
+      windowHours: 24
+      degradedBelow: 5000
+      unhealthyBelow: 1
+    description: How much must arrive for this product. The source is a file name in ingestion/.

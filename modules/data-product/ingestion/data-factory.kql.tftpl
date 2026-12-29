@@ -1,0 +1,9 @@
+// Several products share one pipeline, so the copy activity carries the user property "product".
+// Needs a diagnostic setting with resource-specific tables. A binary copy has no rowsCopied.
+ADFActivityRun
+| where TimeGenerated > ago(${window_hours}h)
+| where ActivityType == "Copy" and Status == "Succeeded"
+| where tostring(parse_json(UserProperties).product) == "${product}"
+| summarize Received = sum(tolong(parse_json(Output).rowsCopied))
+// No rows must count as 0, not as "no data"
+| project received = coalesce(Received, 0)

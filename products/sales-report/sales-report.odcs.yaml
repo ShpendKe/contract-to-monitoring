@@ -1,0 +1,67 @@
+# Example data contract for the sales report data product.
+# All names, addresses and thresholds are illustrative placeholders.
+apiVersion: v3.2.0
+kind: DataContract
+id: 6f1c2a4e-8b7d-4e51-9a3c-2d5b7e9f0a11
+name: sales-report
+version: 1.3.0
+status: draft
+domain: sales
+dataProduct: sales-report
+
+description:
+  purpose: Orders per day and region for the sales report that the business reads every morning.
+  limitations: Contains orders only. Returns and corrections are not part of this product.
+  usage: Read-only access for reporting. Not intended for operational decisions in real time.
+
+team:
+  name: sales-data
+  members:
+    - username: sales-data-owners@example.com
+      name: Sales data owners (group)
+      role: owner
+
+support:
+  - channel: sales-data-support
+    url: https://example.com/support/sales-data
+    description: Questions and incidents for this data product.
+
+schema:
+  - name: sales_daily
+    physicalName: sales.sales_daily
+    physicalType: table
+    description: One row per order line, loaded once per day.
+    # The day's data is due at 07:00 UTC, and too late at 09:00 UTC.
+    # ${due_date} is the last day on which the rule was due. The runner fills it in.
+    quality:
+      - id: sales_daily_late
+        dimension: timeliness
+        type: sql
+        query: SELECT COUNT(*) FROM ${table} WHERE order_date = DATE '${due_date}' - 1
+        mustBeGreaterThan: 0
+        severity: warning
+        scheduler: cron
+        schedule: 0 7 * * *
+      - id: sales_daily_very_late
+        dimension: timeliness
+        type: sql
+        query: SELECT COUNT(*) FROM ${table} WHERE order_date = DATE '${due_date}' - 1
+        mustBeGreaterThan: 0
+        severity: error
+        scheduler: cron
+        schedule: 0 9 * * *
+      # A normal day has at least 5,000 rows. Fewer rows mean a partial load.
+      - id: sales_daily_volume_plausible
+        dimension: completeness
+        type: sql
+        query: SELECT COUNT(*) FROM ${table} WHERE order_date = DATE '${due_date}' - 1
+        mustBeGreaterOrEqualTo: 5000
+        severity: warning
+        scheduler: cron
+        schedule: 0 7 * * *
+
+# Added for part 4: what the product depends on.
+customProperties:
+  - property: dependsOn
+    value: [data-lake, key-vault]
+    description: Names of entities in the health model, no Azure resource IDs.

@@ -1,0 +1,61 @@
+# One load per month, checked from raw to gold.
+# The data of a month is due on the 4th of the next month.
+apiVersion: v3.2.0
+kind: DataContract
+id: 7c4e9a15-3b62-4f08-a1d7-8e5b2c6f9d41
+name: commissions
+version: 1.1.0
+status: draft
+description:
+  purpose: Sales commissions per order, loaded once a month.
+
+team:
+  name: sales-data
+  members:
+    - username: commissions-owners@example.com
+      role: owner
+
+schema:
+  # The contract describes the gold table only. Two rules look back at the raw table.
+  - name: commissions
+    physicalName: sales.commissions
+    quality:
+      # Ingestion: did the month arrive in raw?
+      - id: raw_volume
+        dimension: completeness
+        type: sql
+        query: |
+          SELECT COUNT(*) FROM sales.commissions_raw
+          WHERE trunc(order_date, 'MM') = add_months(trunc(DATE '${due_date}', 'MM'), -1)
+        mustBeGreaterOrEqualTo: 1000
+        severity: error
+        scheduler: cron
+        schedule: 0 7 4 * *
+      # How many percent of the raw rows are in gold? An empty raw table gives 100,
+      # so only raw_volume reports it.
+      - id: raw_to_gold_complete
+        dimension: completeness
+        type: sql
+        query: |
+          SELECT COALESCE(100 * COUNT(*) / NULLIF((SELECT COUNT(*) FROM sales.commissions_raw
+            WHERE trunc(order_date, 'MM') = add_months(trunc(DATE '${due_date}', 'MM'), -1)), 0), 100) AS percent
+          FROM ${table}
+          WHERE trunc(order_date, 'MM') = add_months(trunc(DATE '${due_date}', 'MM'), -1)
+        mustBeGreaterOrEqualTo: 99
+        severity: error
+        scheduler: cron
+        schedule: 0 7 4 * *
+      - id: commissions_late
+        dimension: timeliness
+        type: sql
+        query: |
+          SELECT COUNT(*) FROM ${table}
+          WHERE trunc(order_date, 'MM') = add_months(trunc(DATE '${due_date}', 'MM'), -1)
+        mustBeGreaterThan: 0
+        severity: warning
+        scheduler: cron
+        schedule: 0 7 4 * *
+
+customProperties:
+  - property: dependsOn
+    value: [data-lake]

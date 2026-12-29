@@ -1,0 +1,47 @@
+# Shares the event hub with deliveries, but expects much more data.
+apiVersion: v3.2.0
+kind: DataContract
+id: 1d0f6b52-7a3e-4c18-9b64-5f2e8a7c1055
+name: shipments
+version: 1.1.0
+status: draft
+domain: warehouse
+dataProduct: shipments
+
+team:
+  name: shipments-data
+  members:
+    - username: shipments-data-owners@example.com
+      name: Shipments data owners (group)
+      role: owner
+
+schema:
+  - name: shipments
+    physicalName: warehouse.shipments
+    logicalType: object
+    physicalType: table
+    quality:
+      - id: shipments_not_empty
+        dimension: completeness
+        type: sql
+        query: SELECT COUNT(*) FROM ${table}
+        mustBeGreaterThan: 0
+        severity: error
+
+customProperties:
+  - property: dependsOn
+    value: [event-hubs, data-lake]
+  - property: ingestion
+    value:
+      source: event-hubs
+      windowHours: 1
+      degradedBelow: 400
+      unhealthyBelow: 100
+    description: How much must arrive for this product. The source is a file name in ingestion/.
+  - property: serving
+    value:
+      source: application-insights
+      windowHours: 1
+      degradedBelow: 99
+      unhealthyBelow: 95
+    description: Percent of requests for this product that must succeed. The source is a file name in serving/.
