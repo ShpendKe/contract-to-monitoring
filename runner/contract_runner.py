@@ -29,11 +29,13 @@ def contracts_in(folder):
     product turns degraded, because its last results get too old after three hours.
     """
     contracts = []
-    # A wrong path must stop the run. An empty list would look like a run without problems.
-    # iterdir() also reports a missing permission, glob() would just find nothing.
-    paths = sorted(path for path in Path(folder).iterdir() if path.name.endswith(".odcs.yaml"))
+    # A wrong path or a missing permission must stop the run. An empty list would look like
+    # a run without problems. On Azure Databricks, a volume that cannot be read contains only
+    # the file mount.err, so the message lists what is there.
+    files = sorted(Path(folder).iterdir())
+    paths = [path for path in files if path.name.endswith(".odcs.yaml")]
     if not paths:
-        raise FileNotFoundError(f"No contracts in {folder!r}")
+        raise FileNotFoundError(f"No contracts in {folder}, only: {[path.name for path in files]}")
     for path in paths:
         try:
             contract = yaml.safe_load(path.read_text())
