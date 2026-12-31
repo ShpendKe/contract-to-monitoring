@@ -89,6 +89,8 @@ terraform -chdir=products/sales-report apply tfplan
 
 Then copy the contract next to the runner. Each platform has its own folder, so the contract does not name the platform. Put a contract only into the folder of its own platform: the runner checks every contract it finds and sends degraded results if the table is not there. On Azure Databricks, the notebook parameter `catalog` sets the catalog. The folder is `contracts/` in the workspace folder on Azure Databricks, `Files/contract-runner/contracts` in the lakehouse on Fabric. Schedule the notebook in `runner/` every hour.
 
+For many teams, a storage container is the better place, because the product pipelines then need no access to the workspace: read it through an external volume on Azure Databricks and a shortcut on Fabric, and change the path in the notebook. Not tested yet.
+
 To add a product, copy `examples/returns` to `products/` and repeat step 2 for it. `runner/seed_returns_databricks.py` creates its table. Without the table, returns is degraded.
 
 ## Deploy through a pipeline template
