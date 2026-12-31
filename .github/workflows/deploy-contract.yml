@@ -12,6 +12,10 @@ on:
         description: Where the table is, databricks or fabric.
         type: string
         required: true
+      remove:
+        description: Remove the product from the monitoring instead of deploying it.
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -44,4 +48,5 @@ jobs:
         with:
           contract: ${{ inputs.contract }}
           platform: ${{ inputs.platform }}
+          remove: ${{ inputs.remove }}
           apply: ${{ github.ref_name == github.event.repository.default_branch }}

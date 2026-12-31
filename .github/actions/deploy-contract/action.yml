@@ -11,6 +11,9 @@ inputs:
   apply:
     description: Apply the plan (true) or only show it (false).
     required: true
+  remove:
+    description: Remove the product (true) or deploy it (false).
+    default: "false"
 
 runs:
   using: composite
@@ -20,6 +23,7 @@ runs:
         CONTRACT: ${{ inputs.contract }}
         PLATFORM: ${{ inputs.platform }}
         APPLY: ${{ inputs.apply }}
+        REMOVE: ${{ inputs.remove }}
         PRODUCT: ${{ github.event.repository.name }}
       run: |
         set -euo pipefail
@@ -32,11 +36,21 @@ runs:
           -backend-config="container_name=contract-states" \
           -backend-config="key=$PRODUCT.tfstate" \
           -backend-config="use_azuread_auth=true"
+        blob() { az storage blob "$@" --auth-mode login --only-show-errors --account-name "$CONTRACT_STORAGE_ACCOUNT" --container-name contracts --name "$PLATFORM/$PRODUCT.odcs.yaml"; }
+
+        # A product can only remove itself: state and file have the name of its repository.
+        if [ "$REMOVE" = "true" ]; then
+          terraform plan -input=false -destroy -out=tfplan
+          if [ "$APPLY" != "true" ]; then exit 0; fi
+          # First the contract, so that the runner stops checking it, then the entity.
+          if [ "$(blob exists --query exists -o tsv)" = "true" ]; then blob delete --output none; fi
+          terraform apply -input=false tfplan
+          exit 0
+        fi
+
         terraform plan -input=false -out=tfplan
         if [ "$APPLY" != "true" ]; then exit 0; fi
         terraform apply -input=false tfplan
         # Last step: only a contract that Terraform accepted reaches the runner.
         # The plan has checked that $PRODUCT is the name in the contract.
-        az storage blob upload --auth-mode login --overwrite --only-show-errors --output none \
-          --account-name "$CONTRACT_STORAGE_ACCOUNT" --container-name contracts \
-          --name "$PLATFORM/$PRODUCT.odcs.yaml" --file "$TF_VAR_contract_file"
+        blob upload --overwrite --output none --file "$TF_VAR_contract_file"

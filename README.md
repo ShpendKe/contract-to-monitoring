@@ -156,6 +156,27 @@ After the apply, the template uploads the contract as `<platform>/<repository>.o
 
 Tested with GitHub Actions and two private repositories: the template deployed the contract, the product's own workflow could not sign in, and a contract with the name of another product was refused.
 
+### Remove a product
+
+The product team removes its own product. Add this workflow to the product repository and start it by hand on `main`. On any other branch, it only shows the plan.
+
+```yaml
+name: Remove monitoring
+on: workflow_dispatch # started by hand, on main
+permissions:
+  contents: read
+  id-token: write
+jobs:
+  remove:
+    uses: <owner>/contract-to-monitoring/.github/workflows/deploy-contract.yml@main
+    with:
+      contract: orders.odcs.yaml
+      platform: databricks
+      remove: true
+```
+
+The template deletes the contract from the container and then destroys what is in the state of this product. Check first that no other product names it under `dependsOn`. This part is not tested in Azure yet.
+
 ### Deploy a product by hand
 
 To try the module without GitHub, deploy a folder of `products/` yourself. Set `TF_VAR_user_object_id` for `contract-store/`, so that you may upload.
@@ -235,7 +256,7 @@ terraform -chdir=products/sales-report destroy
 terraform -chdir=products/stock-levels destroy
 ```
 
-A product that came through the pipeline has its state in the container `contract-states`:
+A product that came through the pipeline is removed by its own pipeline. Do this before you delete the repository, see [Remove a product](#remove-a-product). If the repository is gone, its state is still in the container `contract-states`:
 
 ```bash
 terraform -chdir=pipeline init -reconfigure \
