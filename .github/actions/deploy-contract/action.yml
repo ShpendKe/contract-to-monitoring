@@ -43,7 +43,8 @@ runs:
           terraform plan -input=false -destroy -out=tfplan
           if [ "$APPLY" != "true" ]; then exit 0; fi
           # First the contract, so that the runner stops checking it, then the entity.
-          if [ "$(blob exists --query exists -o tsv)" = "true" ]; then blob delete --output none; fi
+          found=$(blob exists --query exists -o tsv) # on its own line, so that an error stops the script
+          if [ "$found" = "true" ]; then blob delete --output none; echo "Deleted $PLATFORM/$PRODUCT.odcs.yaml"; fi
           terraform apply -input=false tfplan
           exit 0
         fi
