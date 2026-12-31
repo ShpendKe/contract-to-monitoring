@@ -16,7 +16,7 @@ products/<name>/          contract + module call: entity, signals, links    one 
 
 Each folder in `products/` stands for the repository of one data product. The platform is plain Terraform: a contract describes data products only.
 
-**Status (2026-12-29):** deployed in a private subscription with this layout, one state for the platform and one per product. The three rules with cron schedules on Azure Databricks, the rules on Microsoft Fabric, the whole chain, and a product that depends on another one reached the expected states with the Data Contract CLI 1.3.1. The weekday and monthly schedules, the comparison of gold with raw, and skipping a broken contract are tested locally only. `prerequisites/` is new and not deployed yet: my demo used existing resources with the same names.
+**Status (2026-12-29):** deployed in a private subscription with this layout, one state for the platform and one per product. The three rules with cron schedules on Azure Databricks, the rules on Microsoft Fabric, the whole chain, and a product that depends on another one reached the expected states with the Data Contract CLI 1.3.1. The weekday and monthly schedules and the comparison of gold with raw are tested locally only. Skipping a broken contract is tested on Azure Databricks, not on Fabric. `prerequisites/` is new and not deployed yet: my demo used existing resources with the same names.
 
 ## Files
 
