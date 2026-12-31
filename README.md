@@ -95,7 +95,25 @@ To add a product, copy `examples/returns` to `products/` and repeat step 2 for i
 
 By default, every product pipeline can write to the whole health model. If you do not want that, let a template of the platform team deploy: `.github/workflows/deploy-contract.yml`. A product repository calls it and hands in its contract, never its own Terraform code. `pipeline/` is the code that the template runs. It refuses a contract whose name is not the name of the calling repository. `pipeline-identity/` creates the managed identity that only this workflow file can use, with a flexible federated identity credential (preview, December 2026).
 
-Tested with `terraform test` only, not in GitHub Actions or Azure. Change the owner in the workflow file to your own.
+Tested with GitHub Actions and two private repositories: the template deployed the contract, the product's own workflow could not sign in, and a contract with the name of another product was refused.
+
+1. Change the owner in `.github/workflows/deploy-contract.yml` to your own, and let your other repositories use it: Settings, Actions, General, Access.
+2. Apply `pipeline-identity/`. It gives the identity three roles: Contributor on the health model, Reader on the Log Analytics workspace, Storage Blob Data Contributor on the container with the states.
+3. Set these Actions variables in the product repository: `CONTRACT_TEMPLATE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `STATE_STORAGE_ACCOUNT`, `HEALTH_MODEL_ID`, `LOG_ANALYTICS_WORKSPACE_ID`.
+4. Call the template from the product repository. The name in the contract must be the name of the repository. On `main`, the template applies the plan. On any other branch, it only shows it.
+
+```yaml
+permissions:
+  contents: read
+  id-token: write
+jobs:
+  deploy:
+    uses: <owner>/contract-to-monitoring/.github/workflows/deploy-contract.yml@main
+    with:
+      contract: orders.odcs.yaml
+```
+
+The template does not copy the contract to the runner. Add that step for your platform.
 
 ## Test the whole chain
 
