@@ -1,6 +1,6 @@
 # Generate monitoring from the contract
 
-Demo code for part 4 of the series "Scalable Ops for data platforms": [generate monitoring from the contract](https://shpend-kelmendi.ch/2027/01/01/generate-monitoring-from-contract). The folders `.github`, `pipeline`, `pipeline-identity` and `contract-store` belong to part 5, the folders `ingestion`, `serving` and `examples/chain` to part 6. Both follow.
+Demo code for part 4 of the series "Scalable Ops for data platforms": [generate monitoring from the contract](https://shpend-kelmendi.ch/2027/01/01/generate-monitoring-from-contract). The folders `.github`, `pipeline`, `pipeline-identity`, `contract-store` and `runner-databricks` belong to part 5, the folders `ingestion`, `serving` and `examples/chain` to part 6. Both follow.
 
 This is a demo to read and to try out, not a module to use in production as it is.
 
@@ -16,7 +16,7 @@ products/<name>/          contract + module call: entity, signals, links    one 
 
 Each folder in `products/` stands for the repository of one data product. The platform is plain Terraform: a contract describes data products only.
 
-**Status (2026-12-29):** deployed in a private subscription with this layout, one state for the platform and one per product. The three rules with cron schedules on Azure Databricks, the rules on Microsoft Fabric, the whole chain, and a product that depends on another one reached the expected states with the Data Contract CLI 1.3.1. The weekday and monthly schedules and the comparison of gold with raw are tested locally only. Skipping a broken contract is tested on Azure Databricks, not on Fabric. `prerequisites/` is new and not deployed yet: my demo used existing resources with the same names.
+**Status (2026-12-29):** deployed in a private subscription with this layout, one state for the platform and one per product. The three rules with cron schedules on Azure Databricks, the rules on Microsoft Fabric, the whole chain, and a product that depends on another one reached the expected states with the Data Contract CLI 1.3.1. The weekday and monthly schedules and the comparison of gold with raw are tested locally only. Skipping a broken contract is tested on Azure Databricks, not on Fabric. `prerequisites/` is new and not deployed yet: my demo used existing resources with the same names. `runner-databricks/` is tested with `terraform test` only: in my demo, I started the notebook by hand.
 
 ## Files
 
@@ -25,6 +25,7 @@ Each folder in `products/` stands for the repository of one data product. The pl
 | `prerequisites/` | The resources that the platform stack expects: Log Analytics, endpoint, storage account, Key Vault, Event Hubs |
 | `platform/` | Health model, shared resources, result table and data collection rule |
 | `contract-store/` | One container for all contracts, and the external volume that the runner reads on Azure Databricks |
+| `runner-databricks/` | The runner as an hourly job on Azure Databricks, with its own identity |
 | `modules/data-product/` | The generator. Owned by the platform team, called by every product |
 | `modules/data-product/ingestion/` | One query per shared source: did enough data arrive for a product? |
 | `products/` | Sales report (Azure Databricks) and stock levels (Microsoft Fabric) |
@@ -47,78 +48,92 @@ Each folder in `products/` stands for the repository of one data product. The pl
 (cd platform && terraform init && terraform test)
 (cd modules/data-product && terraform init && terraform test)
 (cd contract-store && terraform init && terraform test)
+(cd runner-databricks && terraform init && terraform test)
+(cd pipeline && terraform init -backend=false && terraform test)
+(cd pipeline-identity && terraform init && terraform test)
 
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt    # Spark also needs Java 17
 pytest tests
 ```
 
-Expected: `1 passed`, `1 passed`, `9 passed` and `33 passed`.
+Expected: every `terraform test` succeeds, and `34 passed` for the runner.
 
 ## Deploy
 
-You need an Azure subscription, Terraform 1.9 or later, and a workspace on Azure Databricks or Microsoft Fabric for the runner. The stacks create resources that cost money: mainly the Event Hubs namespace, which is billed per hour, and the signals of the health model.
+You need an Azure subscription, Terraform 1.9 or later, and a workspace on Azure Databricks or Microsoft Fabric for the runner. The stacks create resources that cost money: mainly the Event Hubs namespace, which is billed per hour, the signals of the health model, and one runner job per hour.
 
-The platform stack finds the shared resources by their names and changes none of them. It creates its own health model, one table in the workspace, two role assignments on the resource group and one data collection rule.
+There are two parts:
+
+| Part | Who | How often |
+|---|---|---|
+| Set up the platform | The platform team, with a login that may assign roles | Once |
+| Deploy a product | The pipeline of the product, through the template | With every change of a contract |
+
+### Set up the platform, once
+
+The first setup runs by hand, because it creates the identity that the pipelines use. Read every plan before you apply it.
 
 ```bash
 az account show    # the right subscription?
+deploy() { terraform -chdir="$1" init && terraform -chdir="$1" plan -out tfplan && read -p "Apply? Enter, or Ctrl+C " && terraform -chdir="$1" apply tfplan; }
+out() { terraform -chdir="$1" output -raw "$2"; }
 
 export TF_VAR_subscription_id="<subscription-id>"
 
-# 0. The shared resources
-terraform -chdir=prerequisites init
-terraform -chdir=prerequisites plan -out tfplan    # read it, then:
-terraform -chdir=prerequisites apply tfplan
-export TF_VAR_resource_group_name=$(terraform -chdir=prerequisites output -raw resource_group_name)
+# 1. The shared resources
+deploy prerequisites
+export TF_VAR_resource_group_name=$(out prerequisites resource_group_name)
+export TF_VAR_storage_account_id=$(out prerequisites storage_account_id)
+export TF_VAR_state_storage_account_id=$TF_VAR_storage_account_id
+export TF_VAR_endpoint=$(out prerequisites dq_ingestion_endpoint)
 
-# Once the runners have their roles, keep these set. Without them, Terraform removes the roles.
-export TF_VAR_databricks_identity_object_id="<object-id>"
-export TF_VAR_fabric_identity_object_id="<object-id>"
+# 2. The health model and the result table
+deploy platform
+export TF_VAR_health_model_id=$(out platform health_model_id)
+export TF_VAR_log_analytics_workspace_id=$(out platform log_analytics_workspace_id)
+export TF_VAR_dcr_id=$(out platform dcr_id)
+export TF_VAR_dcr_immutable_id=$(out platform dcr_immutable_id)
 
-# 1. The platform, once
-terraform -chdir=platform init
-terraform -chdir=platform plan -out tfplan    # read it, then:
-terraform -chdir=platform apply tfplan
-export TF_VAR_health_model_id=$(terraform -chdir=platform output -raw health_model_id)
-export TF_VAR_log_analytics_workspace_id=$(terraform -chdir=platform output -raw log_analytics_workspace_id)
+# 3. The identity of the pipeline template
+export TF_VAR_github_owner="<owner>"
+export TF_VAR_github_owner_id="<id>"    # https://api.github.com/users/<owner>
+deploy pipeline-identity
+export TF_VAR_writer_principal_id=$(out pipeline-identity principal_id)
 
-# 2. Each product
-terraform -chdir=products/sales-report init
-terraform -chdir=products/sales-report plan -out tfplan
-terraform -chdir=products/sales-report apply tfplan
+# 4. The container for the contracts, connected to Azure Databricks
+export TF_VAR_databricks_host="https://adb-<id>.<n>.azuredatabricks.net"
+export TF_VAR_catalog="<catalog>"
+export TF_VAR_runner="<your-databricks-user>"
+deploy contract-store
+export TF_VAR_contracts_path=$(out contract-store contracts_path)
+
+# 5. The runner as an hourly job on Azure Databricks
+deploy runner-databricks
 ```
 
-The runner needs a copy of each contract. `contract-store/` creates one storage container for all of them, with a folder per platform, and connects it to Azure Databricks as an external volume that can only be read. The storage account needs a hierarchical namespace. The stack takes the principal of the pipeline template from `pipeline-identity/`, and optionally your own object ID to upload by hand:
+The commands are for bash. New role assignments need a few minutes. If a step or the first run fails with a permission error, wait and repeat it.
 
-```bash
-terraform -chdir=contract-store init
-terraform -chdir=contract-store plan -out tfplan
-terraform -chdir=contract-store apply tfplan
+The platform stack finds the shared resources by their names and changes none of them. It creates its own health model, one table in the workspace, two role assignments on the resource group and one data collection rule. `pipeline-identity/` creates a managed identity that only the workflow file `deploy-contract.yml` can use, with a flexible federated identity credential (preview, December 2026). It gets Contributor on the health model, Reader on the Log Analytics workspace and Storage Blob Data Contributor on the container with the states.
 
-az storage blob upload --auth-mode login --overwrite \
-  --account-name <storage-account> --container-name contracts \
-  --name databricks/sales-report.odcs.yaml --file products/sales-report/sales-report.odcs.yaml
-```
+The platform stack can also give the role for the data collection rule to an identity that you already have: set `TF_VAR_databricks_identity_object_id` or `TF_VAR_fabric_identity_object_id`. Keep them set afterwards. Without them, Terraform removes the roles.
 
-Set the notebook parameter `contracts` to the output `contracts_path`, and `catalog` to your catalog. Put a contract only into the folder of its own platform: the runner checks every contract it finds and sends degraded results if the table is not there. Schedule the notebook in `runner/` every hour.
+Steps 4 and 5 are for Azure Databricks. **On Fabric**, the notebook `runner/notebook_fabric.py` still reads `Files/contract-runner/contracts` in the lakehouse, and you schedule it in the workspace. A shortcut to the folder `fabric` of the container should replace the copy. That is not tested yet.
 
-On Fabric, the notebook still reads `Files/contract-runner/contracts` in the lakehouse. A shortcut to the folder `fabric` of the container should replace the copy. That is not tested yet.
+### Deploy a product through its pipeline
 
-To add a product, copy `examples/returns` to `products/` and repeat step 2 for it. `runner/seed_returns_databricks.py` creates its table. Without the table, returns is degraded.
-
-## Deploy through a pipeline template
-
-By default, every product pipeline can write to the whole health model. If you do not want that, let a template of the platform team deploy: `.github/workflows/deploy-contract.yml`. A product repository calls it and hands in its contract, never its own Terraform code. `pipeline/` is the code that the template runs. It refuses a contract whose name is not the name of the calling repository. `pipeline-identity/` creates the managed identity that only this workflow file can use, with a flexible federated identity credential (preview, December 2026).
-
-Tested with GitHub Actions and two private repositories: the template deployed the contract, the product's own workflow could not sign in, and a contract with the name of another product was refused.
+A product repository calls the template `.github/workflows/deploy-contract.yml` and hands in its contract, never its own Terraform code. `pipeline/` is the code that the template runs. It refuses a contract whose name is not the name of the calling repository.
 
 1. Change the owner in `.github/workflows/deploy-contract.yml` to your own, and let your other repositories use it: Settings, Actions, General, Access.
-2. Apply `pipeline-identity/`. It gives the identity three roles: Contributor on the health model, Reader on the Log Analytics workspace, Storage Blob Data Contributor on the container with the states.
-3. Set these Actions variables in the product repository: `CONTRACT_TEMPLATE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `STATE_STORAGE_ACCOUNT`, `HEALTH_MODEL_ID`, `LOG_ANALYTICS_WORKSPACE_ID`, `CONTRACT_STORAGE_ACCOUNT`.
-4. Call the template from the product repository. The name in the contract must be the name of the repository. On `main`, the template applies the plan. On any other branch, it only shows it.
+2. Create a repository for the product, for example `demo-orders`, with a contract that has the same name. `examples/starter/orders.odcs.yaml` is a good start.
+3. Set these Actions variables in it: `CONTRACT_TEMPLATE_CLIENT_ID` (output `client_id` of `pipeline-identity/`), `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `STATE_STORAGE_ACCOUNT`, `CONTRACT_STORAGE_ACCOUNT`, `HEALTH_MODEL_ID`, `LOG_ANALYTICS_WORKSPACE_ID`.
+4. Add this workflow and push. On `main`, the template applies the plan. On any other branch, it only shows it.
 
 ```yaml
+name: Monitoring
+on:
+  push:
+    paths: ["*.odcs.yaml"]
 permissions:
   contents: read
   id-token: write
@@ -130,11 +145,26 @@ jobs:
       platform: databricks
 ```
 
-After the apply, the template uploads the contract to the container of `contract-store/`, as `<platform>/<repository>.odcs.yaml`.
+After the apply, the template uploads the contract as `<platform>/<repository>.odcs.yaml`, and the next run of the runner checks it. Put a contract only into the folder of its own platform: the runner checks every contract it finds and sends degraded results if the table is not there.
+
+Tested with GitHub Actions and two private repositories: the template deployed the contract, the product's own workflow could not sign in, and a contract with the name of another product was refused.
+
+### Deploy a product by hand
+
+To try the module without GitHub, deploy a folder of `products/` yourself. Set `TF_VAR_user_object_id` for `contract-store/`, so that you may upload.
+
+```bash
+deploy products/sales-report
+az storage blob upload --auth-mode login --overwrite \
+  --account-name <storage-account> --container-name contracts \
+  --name databricks/sales-report.odcs.yaml --file products/sales-report/sales-report.odcs.yaml
+```
+
+To add a product, copy `examples/returns` to `products/` and do the same for it. `runner/seed_returns_databricks.py` creates its table. Without the table, returns is degraded.
 
 ## Test the whole chain
 
-`examples/chain` creates Application Insights, one event hub in the namespace of `prerequisites`, two roles on that hub for your login, and the entity for `shipments`. Run `runner/seed_shipments_databricks.py` and copy `examples/ingestion/shipments.odcs.yaml` to the folder of the runner, so that the table in the middle has a result as well.
+`examples/chain` creates Application Insights, one event hub in the namespace of `prerequisites`, two roles on that hub for your login, and the entity for `shipments`. Run `runner/seed_shipments_databricks.py` and upload `examples/ingestion/shipments.odcs.yaml` to the folder `databricks` of the container, so that the table in the middle has a result as well.
 
 ```bash
 terraform -chdir=examples/chain init
@@ -191,11 +221,26 @@ ContractResult_CL
 
 ## Clean up
 
-Products first, then the platform, then the prerequisites. If you deployed `examples/chain` or added returns, destroy them first as well:
+Products first, then the platform. If you deployed `examples/chain` or added returns, destroy them first as well:
 
 ```bash
 terraform -chdir=products/sales-report destroy
 terraform -chdir=products/stock-levels destroy
-terraform -chdir=platform destroy
-terraform -chdir=prerequisites destroy
+```
+
+A product that came through the pipeline has its state in the container `contract-states`:
+
+```bash
+terraform -chdir=pipeline init -reconfigure \
+  -backend-config="storage_account_name=<storage-account>" -backend-config="container_name=contract-states" \
+  -backend-config="key=<repository>.tfstate" -backend-config="use_azuread_auth=true"
+terraform -chdir=pipeline destroy -var product=<repository> -var contract_file=<path-to-contract>
+```
+
+Your login needs Storage Blob Data Contributor on that container for this. Then the rest, in reverse order, with the same variables as above:
+
+```bash
+for stack in runner-databricks contract-store pipeline-identity platform prerequisites; do
+  terraform -chdir=$stack destroy
+done
 ```

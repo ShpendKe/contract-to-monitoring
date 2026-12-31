@@ -12,3 +12,8 @@ output "dcr_immutable_id" {
   description = "Where the runner sends its results."
   value       = azurerm_monitor_data_collection_rule.results.immutable_id
 }
+
+output "dcr_id" {
+  description = "The runner needs a role on it."
+  value       = azurerm_monitor_data_collection_rule.results.id
+}

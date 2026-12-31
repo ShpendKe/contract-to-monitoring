@@ -92,3 +92,8 @@ output "dq_ingestion_endpoint" {
   description = "Where the runner sends its results."
   value       = azurerm_monitor_data_collection_endpoint.demo.logs_ingestion_endpoint
 }
+
+output "storage_account_id" {
+  description = "For the contracts and the Terraform states of the products."
+  value       = azurerm_storage_account.lake.id
+}
