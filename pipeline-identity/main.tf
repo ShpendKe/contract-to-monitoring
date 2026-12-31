@@ -112,3 +112,8 @@ resource "azurerm_role_assignment" "states" {
 output "client_id" {
   value = azurerm_user_assigned_identity.template.client_id
 }
+
+# contract-store/ lets this identity write to the container with the contracts.
+output "principal_id" {
+  value = azurerm_user_assigned_identity.template.principal_id
+}

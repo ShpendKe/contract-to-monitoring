@@ -171,3 +171,8 @@ def test_broken_contract_does_not_stop_the_others(tmp_path):
 
 def test_runner_takes_every_contract_in_its_folder():
     assert [c["name"] for c in cr.contracts_in(ROOT / "examples/ingestion")] == ["deliveries", "prices", "shipments"]
+
+
+def test_a_wrong_folder_stops_the_run(tmp_path):
+    with pytest.raises(FileNotFoundError):
+        cr.contracts_in(tmp_path)

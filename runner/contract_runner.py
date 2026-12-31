@@ -29,7 +29,11 @@ def contracts_in(folder):
     product turns degraded, because its last results get too old after three hours.
     """
     contracts = []
-    for path in sorted(Path(folder).glob("*.odcs.yaml")):
+    # A wrong path must stop the run. An empty list would look like a run without problems.
+    paths = sorted(Path(folder).glob("*.odcs.yaml"))
+    if not paths:
+        raise FileNotFoundError(f"No contracts in {folder!r}")
+    for path in paths:
         try:
             contract = yaml.safe_load(path.read_text())
             # Every result row needs these three.

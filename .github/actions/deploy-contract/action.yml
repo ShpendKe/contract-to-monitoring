@@ -5,6 +5,9 @@ inputs:
   contract:
     description: Path of the contract in the product repository.
     required: true
+  platform:
+    description: Folder in the container, databricks or fabric.
+    required: true
   apply:
     description: Apply the plan (true) or only show it (false).
     required: true
@@ -15,10 +18,12 @@ runs:
     - shell: bash
       env: # inputs as variables, never inside the script
         CONTRACT: ${{ inputs.contract }}
+        PLATFORM: ${{ inputs.platform }}
         APPLY: ${{ inputs.apply }}
         PRODUCT: ${{ github.event.repository.name }}
       run: |
         set -euo pipefail
+        case "$PLATFORM" in databricks | fabric) ;; *) echo "platform must be databricks or fabric"; exit 1 ;; esac
         export TF_VAR_product="$PRODUCT"
         export TF_VAR_contract_file="$GITHUB_WORKSPACE/$CONTRACT"
         cd "$GITHUB_ACTION_PATH/../../../pipeline"
@@ -28,4 +33,10 @@ runs:
           -backend-config="key=$PRODUCT.tfstate" \
           -backend-config="use_azuread_auth=true"
         terraform plan -input=false -out=tfplan
-        if [ "$APPLY" = "true" ]; then terraform apply -input=false tfplan; fi
+        if [ "$APPLY" != "true" ]; then exit 0; fi
+        terraform apply -input=false tfplan
+        # Last step: only a contract that Terraform accepted reaches the runner.
+        # The plan has checked that $PRODUCT is the name in the contract.
+        az storage blob upload --auth-mode login --overwrite --only-show-errors --output none \
+          --account-name "$CONTRACT_STORAGE_ACCOUNT" --container-name contracts \
+          --name "$PLATFORM/$PRODUCT.odcs.yaml" --file "$TF_VAR_contract_file"

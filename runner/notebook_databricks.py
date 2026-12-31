@@ -3,7 +3,8 @@
 # MAGIC # Contract runner on Azure Databricks
 # MAGIC Checks every contract in the folder `contracts` and sends one row per rule to
 # MAGIC `ContractResult_CL`. Schedule: every hour. Keep this file next to
-# MAGIC `contract_runner.py`, with the folder `contracts` one level up. Every product copies its contract there.
+# MAGIC `contract_runner.py`. The pipelines put the contracts into a storage container,
+# MAGIC which the notebook reads through an external volume.
 
 # COMMAND ----------
 
@@ -15,6 +16,7 @@ dbutils.library.restartPython()
 
 # COMMAND ----------
 
+dbutils.widgets.text("contracts", "")  # terraform -chdir=contract-store output -raw contracts_path
 dbutils.widgets.text("catalog", "main")  # one per environment, the contracts only name schema and table
 dbutils.widgets.text("endpoint", "")  # terraform -chdir=prerequisites output -raw dq_ingestion_endpoint
 dbutils.widgets.text("dcr_immutable_id", "")  # terraform -chdir=platform output -raw dcr_immutable_id
@@ -26,7 +28,7 @@ import contract_runner as cr
 
 spark.sql(f"USE CATALOG `{dbutils.widgets.get('catalog')}`")
 rows = []
-for contract in cr.contracts_in("../contracts"):
+for contract in cr.contracts_in(dbutils.widgets.get("contracts")):
     rows += cr.run_contract(spark, contract)
 display(rows)
 
