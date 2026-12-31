@@ -32,9 +32,10 @@ def contracts_in(folder):
     for path in sorted(Path(folder).glob("*.odcs.yaml")):
         try:
             contract = yaml.safe_load(path.read_text())
-            contract["name"], contract["version"]  # needed for every result row
+            # Every result row needs these three.
+            contract["name"], contract["version"], [rule["id"] for rule in quality_rules(contract)]
             contracts.append(contract)
-        except (yaml.YAMLError, KeyError, TypeError) as error:
+        except (yaml.YAMLError, AttributeError, KeyError, TypeError) as error:
             print(f"Skipped {path.name}: {error!r}")
     return contracts
 

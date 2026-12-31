@@ -1,0 +1,31 @@
+name: Deploy contract
+description: Runs the Terraform code of the platform repository for one contract.
+
+inputs:
+  contract:
+    description: Path of the contract in the product repository.
+    required: true
+  apply:
+    description: Apply the plan (true) or only show it (false).
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env: # inputs as variables, never inside the script
+        CONTRACT: ${{ inputs.contract }}
+        APPLY: ${{ inputs.apply }}
+        PRODUCT: ${{ github.event.repository.name }}
+      run: |
+        set -euo pipefail
+        export TF_VAR_product="$PRODUCT"
+        export TF_VAR_contract_file="$GITHUB_WORKSPACE/$CONTRACT"
+        cd "$GITHUB_ACTION_PATH/../../../pipeline"
+        terraform init -input=false \
+          -backend-config="storage_account_name=$STATE_STORAGE_ACCOUNT" \
+          -backend-config="container_name=contract-states" \
+          -backend-config="key=$PRODUCT.tfstate" \
+          -backend-config="use_azuread_auth=true"
+        terraform plan -input=false -out=tfplan
+        if [ "$APPLY" = "true" ]; then terraform apply -input=false tfplan; fi

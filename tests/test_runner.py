@@ -165,6 +165,7 @@ def test_broken_contract_does_not_stop_the_others(tmp_path):
     (tmp_path / "b.odcs.yaml").write_text("name: returns\nversion: 1.0.0\n")
     (tmp_path / "c.odcs.yaml").write_text("version: 1.0.0\n")
     (tmp_path / "d.odcs.yaml").write_text("")
+    (tmp_path / "e.odcs.yaml").write_text("name: x\nversion: 1.0.0\nschema: [{name: t, quality: [{type: sql}]}]\n")
     assert [c["name"] for c in cr.contracts_in(tmp_path)] == ["returns"]
 
 

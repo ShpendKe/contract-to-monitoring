@@ -60,7 +60,7 @@ def send_and_process(count):
     def on_batch(context, events):
         nonlocal seen
         for event in events:
-            # The product is in the event. This line is the "real work" from the post.
+            # The product is in the event. Without this line, nobody can count per product.
             processed.add(1, {"product": json.loads(event.body_as_str())["product"]})
         seen += len(events)
         if seen >= count or not events:

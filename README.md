@@ -91,6 +91,12 @@ Then copy the contract next to the runner. Each platform has its own folder, so 
 
 To add a product, copy `examples/returns` to `products/` and repeat step 2 for it. `runner/seed_returns_databricks.py` creates its table. Without the table, returns is degraded.
 
+## Deploy through a pipeline template
+
+By default, every product pipeline can write to the whole health model. If you do not want that, let a template of the platform team deploy: `.github/workflows/deploy-contract.yml`. A product repository calls it and hands in its contract, never its own Terraform code. `pipeline/` is the code that the template runs. It refuses a contract whose name is not the name of the calling repository. `pipeline-identity/` creates the managed identity that only this workflow file can use, with a flexible federated identity credential (preview, December 2026).
+
+Tested with `terraform test` only, not in GitHub Actions or Azure. Change the owner in the workflow file to your own.
+
 ## Test the whole chain
 
 `examples/chain` creates Application Insights, one event hub in the namespace of `prerequisites`, two roles on that hub for your login, and the entity for `shipments`. Run `runner/seed_shipments_databricks.py` and copy `examples/ingestion/shipments.odcs.yaml` next to the runner, so that the table in the middle has a result as well.
