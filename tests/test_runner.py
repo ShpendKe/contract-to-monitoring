@@ -176,3 +176,5 @@ def test_runner_takes_every_contract_in_its_folder():
 def test_a_wrong_folder_stops_the_run(tmp_path):
     with pytest.raises(FileNotFoundError):
         cr.contracts_in(tmp_path)
+    with pytest.raises(FileNotFoundError):
+        cr.contracts_in(tmp_path / "missing")

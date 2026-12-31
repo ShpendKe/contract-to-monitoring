@@ -107,6 +107,15 @@ resource "azurerm_role_assignment" "databricks" {
   principal_type       = "ServicePrincipal"
 }
 
+# Unity Catalog asks the account for a short-lived key. This role allows that and gives
+# no access to data. Without it, the volume exists, but nobody can read a file in it.
+resource "azurerm_role_assignment" "databricks_key" {
+  scope                = var.storage_account_id
+  role_definition_name = "Storage Blob Delegator"
+  principal_id         = azurerm_databricks_access_connector.contracts.identity[0].principal_id
+  principal_type       = "ServicePrincipal"
+}
+
 resource "databricks_storage_credential" "contracts" {
   name      = "contracts"
   read_only = true
@@ -123,7 +132,7 @@ resource "databricks_external_location" "contracts" {
   read_only       = true
   skip_validation = true
 
-  depends_on = [azurerm_role_assignment.databricks]
+  depends_on = [azurerm_role_assignment.databricks, azurerm_role_assignment.databricks_key]
 }
 
 resource "databricks_schema" "monitoring" {

@@ -30,7 +30,8 @@ def contracts_in(folder):
     """
     contracts = []
     # A wrong path must stop the run. An empty list would look like a run without problems.
-    paths = sorted(Path(folder).glob("*.odcs.yaml"))
+    # iterdir() also reports a missing permission, glob() would just find nothing.
+    paths = sorted(path for path in Path(folder).iterdir() if path.name.endswith(".odcs.yaml"))
     if not paths:
         raise FileNotFoundError(f"No contracts in {folder!r}")
     for path in paths:

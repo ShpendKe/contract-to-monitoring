@@ -1,6 +1,6 @@
 # Generate monitoring from the contract
 
-Demo code for part 4a of the series "Scalable Ops for data platforms": [generate monitoring from the contract](https://shpend-kelmendi.ch/2027/01/01/generate-monitoring-from-contract). The folders `ingestion`, `serving` and `examples/chain` belong to part 4b, which follows.
+Demo code for part 4 of the series "Scalable Ops for data platforms": [generate monitoring from the contract](https://shpend-kelmendi.ch/2027/01/01/generate-monitoring-from-contract). The folders `.github`, `pipeline`, `pipeline-identity` and `contract-store` belong to part 5, the folders `ingestion`, `serving` and `examples/chain` to part 6. Both follow.
 
 This is a demo to read and to try out, not a module to use in production as it is.
 
@@ -9,7 +9,7 @@ Each data product deploys its own monitoring into one shared health model:
 ```text
 platform/                 health model, shared resources, result table      one state
 products/<name>/          contract + module call: entity, signals, links    one state per product
-        └── the contract is also copied to the runner notebook: one row per rule in ContractResult_CL
+        └── the contract is also copied to a storage container, the runner notebook reads it there: one row per rule in ContractResult_CL
                                                     │
                           Azure Monitor health model reads the table
 ```
@@ -24,6 +24,7 @@ Each folder in `products/` stands for the repository of one data product. The pl
 |---|---|
 | `prerequisites/` | The resources that the platform stack expects: Log Analytics, endpoint, storage account, Key Vault, Event Hubs |
 | `platform/` | Health model, shared resources, result table and data collection rule |
+| `contract-store/` | One container for all contracts, and the external volume that the runner reads on Azure Databricks |
 | `modules/data-product/` | The generator. Owned by the platform team, called by every product |
 | `modules/data-product/ingestion/` | One query per shared source: did enough data arrive for a product? |
 | `products/` | Sales report (Azure Databricks) and stock levels (Microsoft Fabric) |
@@ -45,6 +46,7 @@ Each folder in `products/` stands for the repository of one data product. The pl
 (cd prerequisites && terraform init && terraform test)
 (cd platform && terraform init && terraform test)
 (cd modules/data-product && terraform init && terraform test)
+(cd contract-store && terraform init && terraform test)
 
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt    # Spark also needs Java 17
@@ -87,9 +89,21 @@ terraform -chdir=products/sales-report plan -out tfplan
 terraform -chdir=products/sales-report apply tfplan
 ```
 
-Then copy the contract next to the runner. Each platform has its own folder, so the contract does not name the platform. Put a contract only into the folder of its own platform: the runner checks every contract it finds and sends degraded results if the table is not there. On Azure Databricks, the notebook parameter `catalog` sets the catalog. The folder is `contracts/` in the workspace folder on Azure Databricks, `Files/contract-runner/contracts` in the lakehouse on Fabric. Schedule the notebook in `runner/` every hour.
+The runner needs a copy of each contract. `contract-store/` creates one storage container for all of them, with a folder per platform, and connects it to Azure Databricks as an external volume that can only be read. The storage account needs a hierarchical namespace. The stack takes the principal of the pipeline template from `pipeline-identity/`, and optionally your own object ID to upload by hand:
 
-For many teams, a storage container is the better place, because the product pipelines then need no access to the workspace: read it through an external volume on Azure Databricks and a shortcut on Fabric, and change the path in the notebook. Not tested yet.
+```bash
+terraform -chdir=contract-store init
+terraform -chdir=contract-store plan -out tfplan
+terraform -chdir=contract-store apply tfplan
+
+az storage blob upload --auth-mode login --overwrite \
+  --account-name <storage-account> --container-name contracts \
+  --name databricks/sales-report.odcs.yaml --file products/sales-report/sales-report.odcs.yaml
+```
+
+Set the notebook parameter `contracts` to the output `contracts_path`, and `catalog` to your catalog. Put a contract only into the folder of its own platform: the runner checks every contract it finds and sends degraded results if the table is not there. Schedule the notebook in `runner/` every hour.
+
+On Fabric, the notebook still reads `Files/contract-runner/contracts` in the lakehouse. A shortcut to the folder `fabric` of the container should replace the copy. That is not tested yet.
 
 To add a product, copy `examples/returns` to `products/` and repeat step 2 for it. `runner/seed_returns_databricks.py` creates its table. Without the table, returns is degraded.
 
@@ -101,7 +115,7 @@ Tested with GitHub Actions and two private repositories: the template deployed t
 
 1. Change the owner in `.github/workflows/deploy-contract.yml` to your own, and let your other repositories use it: Settings, Actions, General, Access.
 2. Apply `pipeline-identity/`. It gives the identity three roles: Contributor on the health model, Reader on the Log Analytics workspace, Storage Blob Data Contributor on the container with the states.
-3. Set these Actions variables in the product repository: `CONTRACT_TEMPLATE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `STATE_STORAGE_ACCOUNT`, `HEALTH_MODEL_ID`, `LOG_ANALYTICS_WORKSPACE_ID`.
+3. Set these Actions variables in the product repository: `CONTRACT_TEMPLATE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `STATE_STORAGE_ACCOUNT`, `HEALTH_MODEL_ID`, `LOG_ANALYTICS_WORKSPACE_ID`, `CONTRACT_STORAGE_ACCOUNT`.
 4. Call the template from the product repository. The name in the contract must be the name of the repository. On `main`, the template applies the plan. On any other branch, it only shows it.
 
 ```yaml
@@ -113,13 +127,14 @@ jobs:
     uses: <owner>/contract-to-monitoring/.github/workflows/deploy-contract.yml@main
     with:
       contract: orders.odcs.yaml
+      platform: databricks
 ```
 
-The template does not copy the contract to the runner. Add that step for your platform.
+After the apply, the template uploads the contract to the container of `contract-store/`, as `<platform>/<repository>.odcs.yaml`.
 
 ## Test the whole chain
 
-`examples/chain` creates Application Insights, one event hub in the namespace of `prerequisites`, two roles on that hub for your login, and the entity for `shipments`. Run `runner/seed_shipments_databricks.py` and copy `examples/ingestion/shipments.odcs.yaml` next to the runner, so that the table in the middle has a result as well.
+`examples/chain` creates Application Insights, one event hub in the namespace of `prerequisites`, two roles on that hub for your login, and the entity for `shipments`. Run `runner/seed_shipments_databricks.py` and copy `examples/ingestion/shipments.odcs.yaml` to the folder of the runner, so that the table in the middle has a result as well.
 
 ```bash
 terraform -chdir=examples/chain init
