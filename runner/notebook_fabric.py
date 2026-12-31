@@ -1,6 +1,7 @@
 # Contract runner on Microsoft Fabric. Paste each block into one cell of a Spark
 # notebook with the demo lakehouse attached as default. Schedule: every hour.
-# Upload contract_runner.py and the folder contracts to Files/contract-runner.
+# Upload contract_runner.py to Files/contract-runner. The contracts come from the storage
+# container, through the shortcut Files/contracts (contract-store/connect-fabric.sh).
 
 # --- Cell 1 ---
 # %pip install "datacontract-cli[dataframe]==1.3.1" croniter==8.0.1
@@ -24,7 +25,7 @@ sys.path.insert(0, ROOT)
 import contract_runner as cr
 
 rows = []
-for contract in cr.contracts_in(f"{ROOT}/contracts"):
+for contract in cr.contracts_in("/lakehouse/default/Files/contracts"):
     rows += cr.run_contract(spark, contract)
 print(rows)
 

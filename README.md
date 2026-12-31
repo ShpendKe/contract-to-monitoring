@@ -26,6 +26,7 @@ Each folder in `products/` stands for the repository of one data product. The pl
 | `platform/` | Health model, shared resources, result table and data collection rule |
 | `contract-store/` | One container for all contracts, and the external volume that the runner reads on Azure Databricks |
 | `runner-databricks/` | The runner as an hourly job on Azure Databricks, with its own identity |
+| `contract-store/connect-fabric.sh` | The same container for Microsoft Fabric, through a shortcut |
 | `modules/data-product/` | The generator. Owned by the platform team, called by every product |
 | `modules/data-product/ingestion/` | One query per shared source: did enough data arrive for a product? |
 | `products/` | Sales report (Azure Databricks) and stock levels (Microsoft Fabric) |
@@ -118,7 +119,13 @@ The platform stack finds the shared resources by their names and changes none of
 
 The platform stack can also give the role for the data collection rule to an identity that you already have: set `TF_VAR_databricks_identity_object_id` or `TF_VAR_fabric_identity_object_id`. Keep them set afterwards. Without them, Terraform removes the roles.
 
-Steps 4 and 5 are for Azure Databricks. **On Fabric**, the notebook `runner/notebook_fabric.py` still reads `Files/contract-runner/contracts` in the lakehouse, and you schedule it in the workspace. A shortcut to the folder `fabric` of the container should replace the copy. That is not tested yet.
+**On Fabric**, connect the container with a shortcut instead of step 5. The stack in step 4 creates the container for both platforms, but it also expects an Azure Databricks workspace:
+
+```bash
+./contract-store/connect-fabric.sh <workspace-id> <lakehouse-id> "$TF_VAR_storage_account_id"
+```
+
+The script gives the workspace an identity, two roles, a connection without a password, and the shortcut `Files/contracts`. I ran these steps one by one, not as this script. Then upload `runner/contract_runner.py` to `Files/contract-runner`, paste `runner/notebook_fabric.py` into a notebook and schedule it every hour.
 
 ### Deploy a product through its pipeline
 
