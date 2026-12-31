@@ -22,6 +22,7 @@ provider "azapi" {
 
 variable "subscription_id" { type = string }
 variable "health_model_id" { type = string }
+variable "log_analytics_workspace_id" { type = string }
 
 variable "location" {
   type    = string
@@ -84,6 +85,14 @@ resource "azapi_resource" "github" {
 resource "azurerm_role_assignment" "health_model" {
   scope                = var.health_model_id
   role_definition_name = "Contributor"
+  principal_id         = azurerm_user_assigned_identity.template.principal_id
+  principal_type       = "ServicePrincipal"
+}
+
+# Azure refuses an entity with log signals if its creator cannot read the workspace.
+resource "azurerm_role_assignment" "workspace" {
+  scope                = var.log_analytics_workspace_id
+  role_definition_name = "Reader"
   principal_id         = azurerm_user_assigned_identity.template.principal_id
   principal_type       = "ServicePrincipal"
 }
