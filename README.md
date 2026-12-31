@@ -175,7 +175,9 @@ jobs:
       remove: true
 ```
 
-The template deletes the contract from the container and then destroys what is in the state of this product. Check first that no other product names it under `dependsOn`. Tested in Azure with a product that nothing else depends on.
+The template deletes the contract from the container and then destroys what is in the state of this product. Tested in Azure.
+
+Check first that no other product names it under `dependsOn`. Azure removes the link of the other product without a warning, and the next plan of that product stops until its contract changes.
 
 ### Deploy a product by hand
 
